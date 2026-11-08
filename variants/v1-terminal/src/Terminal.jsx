@@ -19,7 +19,7 @@ function runCommand(input, setLines, t, setLang) {
   switch (cmd) {
     case "help":
       push([
-        { kind: "out", t: "available: whoami · skills · projects · contact · stack · clear · github · ru / en · theme" },
+        { kind: "out", t: "available: whoami · skills · projects · contact · stack · lab · clear · github · ru / en · theme" },
       ]);
       break;
     case "whoami":
@@ -89,6 +89,13 @@ function runCommand(input, setLines, t, setLang) {
         { kind: "out dim", t: "-rw-r--r--  resume.pdf" },
         { kind: "out dim", t: "-rw-r--r--  contact.txt" },
       ]);
+      break;
+    case "lab":
+      push([
+        { kind: "out acc", t: "→ opening /lab — live go → wasm demos" },
+        { kind: "out dim", t: "crash a worker, drop the broker, count lost and duplicate commands" },
+      ]);
+      setTimeout(() => { window.location.href = "lab/"; }, 900);
       break;
     case "sudo rm -rf /":
       push([{ kind: "out", t: "nice try 🙂" }]);

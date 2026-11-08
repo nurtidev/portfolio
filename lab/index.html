@@ -1,0 +1,565 @@
+<!doctype html>
+<html lang="ru" data-theme="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Лаборатория — Nurtilek Assankhan</title>
+  <meta name="description" content="Живые демо на Go, скомпилированном в WebAssembly: надёжная обработка задач без потерь и двойных команд, ранние всплески в потоке событий, антифрод на графе связанных аккаунтов. Ломайте систему и сравнивайте наивное решение с инженерным." />
+  <meta property="og:title" content="Лаборатория: системы, которые не теряют данные" />
+  <meta property="og:description" content="Три живых демо на Go → WebAssembly: надёжная обработка задач, ранние всплески в потоке, антифрод связанных аккаунтов. Ломайте и смотрите на счётчики." />
+  <meta property="og:url" content="https://nurti.dev/lab/" />
+  <meta property="og:type" content="website" />
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  <script>
+    // Theme and language before first paint (same localStorage keys as the main page).
+    (function () {
+      try {
+        var th = localStorage.getItem("theme");
+        if (th === "light" || th === "dark") document.documentElement.setAttribute("data-theme", th);
+        var lg = localStorage.getItem("lang");
+        if (lg === "en") document.documentElement.lang = "en";
+      } catch (e) {}
+    })();
+  </script>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="preload" href="engine.wasm?v=3" as="fetch" type="application/wasm" crossorigin />
+
+  <link rel="stylesheet" href="../variants/v1-terminal/src/styles.css?v=10" />
+  <link rel="stylesheet" href="lab.css?v=1" />
+  <link rel="stylesheet" href="antifraud/antifraud.css?v=1" />
+  <link rel="stylesheet" href="spikes/spikes.css?v=1" />
+</head>
+<body>
+  <a class="skip" href="#reliability" data-i18n="hero.cta">Открыть демо</a>
+
+  <nav class="nav lab-nav" aria-label="Навигация" data-i18n-label="nav.label">
+    <div class="shell nav-inner">
+      <a class="brand" href="../">
+        <span class="monogram">AN</span>
+        <span><span class="brand-name">nurtilek.dev</span><span class="brand-role">/ lab</span></span>
+      </a>
+      <div class="nav-links">
+        <a href="../" data-i18n="nav.home">← главная</a>
+        <a href="#demos" class="hide-sm" data-i18n="nav.demos">демо</a>
+        <a class="hide-xs" href="https://github.com/nurtidev/portfolio/tree/main/lab/engine" target="_blank" rel="noopener" data-i18n="nav.code">код ↗</a>
+      </div>
+      <div class="nav-tools">
+        <button class="tool-btn" id="lang-btn" type="button" aria-label="Switch language / Сменить язык">
+          <span data-lang-cur>RU</span><span style="color: var(--fg-mute)">/</span><span style="color: var(--fg-mute)" data-lang-alt>en</span>
+        </button>
+        <button class="tool-btn" id="theme-btn" type="button" aria-label="Toggle theme / Сменить тему">
+          <span class="dot"></span><span data-theme-name>dark</span>
+        </button>
+      </div>
+    </div>
+  </nav>
+
+  <main id="main">
+    <header class="lab-hero">
+      <div class="shell">
+        <div class="eyebrow" data-i18n="hero.eyebrow">ЛАБОРАТОРИЯ</div>
+        <div class="lab-hero-grid">
+          <div>
+            <h1 data-i18n="hero.title">Системы, которые не теряют данные</h1>
+            <p class="lab-lead" data-i18n="hero.lead">Здесь работающую систему можно сломать своими руками: уронить обработчик, отключить брокер, повторить запрос. Одни и те же сбои бьют по двум реализациям сразу — наивной и надёжной, — и счётчики показывают разницу.</p>
+            <a class="btn btn-primary" href="#reliability"><span data-i18n="hero.cta">Открыть демо</span> <span class="arrow">↓</span></a>
+          </div>
+          <aside class="lab-principle" aria-labelledby="principle-title">
+            <div class="k" data-i18n="principle.k">ПРИНЦИП</div>
+            <h2 id="principle-title" data-i18n="principle.title">В браузере работает тот же Go-код, что в репозитории</h2>
+            <p data-i18n="principle.body">Движок демо написан на Go и скомпилирован в WebAssembly. Сервера нет: всё считается на вашем устройстве, детерминированно по зерну. Kafka и PostgreSQL здесь — честные модели внутри Go с теми же гарантиями (доставка «хотя бы один раз», атомарные транзакции), а не настоящие сервисы.</p>
+            <div class="code-line">
+              <a class="lab-link" href="https://github.com/nurtidev/portfolio/tree/main/lab/engine" target="_blank" rel="noopener" data-i18n="principle.code">Код движка и тесты на GitHub</a>
+              <span id="engine-meta">lab/engine · GOOS=js GOARCH=wasm</span>
+            </div>
+          </aside>
+        </div>
+      </div>
+    </header>
+
+    <section class="lab-section" id="demos" aria-labelledby="cards-title">
+      <div class="shell">
+        <div class="section-head">
+          <div class="eyebrow" data-i18n="cards.eyebrow">ДЕМО</div>
+          <h2 class="section-title" id="cards-title" data-i18n="cards.title">Три системы, три класса проблем</h2>
+        </div>
+        <div class="lab-cards">
+          <article class="lab-card live">
+            <span class="tag" data-i18n="card1.tag">ДЕМО 01 · РАБОТАЕТ</span>
+            <h3 data-i18n="card1.title">Надёжная обработка задач</h3>
+            <p data-i18n="card1.body">Команда во внешнюю систему уходит ровно один раз, даже когда падают обработчики, брокер и сеть. Наивная реализация рядом теряет задачи и звонит дважды.</p>
+            <a class="cta" href="#reliability" data-i18n="card1.cta">Сломать систему →</a>
+          </article>
+          <article class="lab-card live">
+            <span class="tag" data-i18n="card2.tag">ДЕМО 02 · РАБОТАЕТ</span>
+            <h3 data-i18n="card2.title">Ранние всплески в потоке</h3>
+            <p data-i18n="card2.body">Поток упоминаний с суточным ритмом, шумом и перепечатками. При том же числе ложных тревог ранний детектор замечает разгон резонанса раньше простого порога: ночью — на 25 минут, в среднем — на 11.</p>
+            <a class="cta" href="#spikes" data-i18n="card2.cta">Запустить резонанс →</a>
+          </article>
+          <article class="lab-card live">
+            <span class="tag" data-i18n="card3.tag">ДЕМО 03 · РАБОТАЕТ</span>
+            <h3 data-i18n="card3.title">Антифрод: связанные аккаунты</h3>
+            <p data-i18n="card3.body">Ферма аккаунтов, перебор промокодов, реферальное кольцо — рядом с семьями на одном Wi-Fi и офисом за одним IP. Наивные правила режут честных и пропускают ферму; граф связей — наоборот.</p>
+            <a class="cta" href="#antifraud" data-i18n="card3.cta">Запустить атаку →</a>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- ── Demo 01 ─────────────────────────────────────────────────────── -->
+    <section class="lab-demo" id="reliability" aria-labelledby="rl-title">
+      <div class="shell">
+        <div class="section-head">
+          <div class="eyebrow" data-i18n="r.eyebrow">ДЕМО 01</div>
+          <div>
+            <h2 class="section-title" id="rl-title" data-i18n="r.title">Надёжная обработка задач</h2>
+            <p class="lab-lead" style="margin: 14px 0 0" data-i18n="r.lead">Позвонить клиенту, списать платёж, отправить запрос в госреестр: команда должна уйти ровно один раз. Ниже — один поток задач и одни и те же сбои для двух реализаций. Ломайте и смотрите на счётчики.</p>
+          </div>
+        </div>
+
+        <div class="rl-top">
+          <div>
+            <div class="lab-seg" role="group" aria-labelledby="rl-mode-label" id="rl-mode">
+              <span class="sr-only" id="rl-mode-label" data-i18n="r.mode.label">Показать на схеме</span>
+              <button type="button" data-view="naive" data-tone="bad" aria-pressed="false" data-i18n="r.mode.naive">Наивная реализация</button>
+              <button type="button" data-view="reliable" data-tone="good" aria-pressed="true" data-i18n="r.mode.reliable">Надёжная реализация</button>
+            </div>
+            <p class="rl-mode-desc" id="rl-mode-desc" data-i18n="r.mode.reliable.d">Задача и сообщение пишутся одной транзакцией (outbox) под ключом операции. Обработчик берёт задачу в аренду и записывает намерение до команды. Неясный исход — не повтор, а сверка с внешней системой по ключу.</p>
+          </div>
+        </div>
+
+        <div class="lab-score" id="rl-score"></div>
+        <p class="rl-caption" data-i18n="r.score.caption">Одни и те же запросы и сбои, две реализации. Нажмите на колонку, чтобы показать её на схеме.</p>
+
+        <div class="rl-layout">
+          <div class="lab-panel">
+            <div class="rl-bar">
+              <div class="lab-ctrl">
+                <button class="lab-btn" type="button" id="rl-pause" aria-pressed="false"><span aria-hidden="true">❚❚</span> <span data-i18n="r.c.run">Пауза</span></button>
+                <div class="lab-seg rl-speed" role="group" aria-label="Скорость" data-i18n-label="r.c.speed" id="rl-speed">
+                  <button type="button" data-speed="0.5" aria-pressed="false">½×</button>
+                  <button type="button" data-speed="1" aria-pressed="true">1×</button>
+                  <button type="button" data-speed="2" aria-pressed="false">2×</button>
+                  <button type="button" data-speed="4" aria-pressed="false">4×</button>
+                </div>
+                <button class="lab-btn" type="button" id="rl-reset">↺ <span data-i18n="r.c.reset">Сброс</span></button>
+              </div>
+              <div class="lab-ctrl">
+                <button class="lab-btn is-chaos" type="button" id="rl-chaos" aria-pressed="false" aria-describedby="rl-chaos-d">⚡ <span data-i18n="r.c.chaos">Хаос-режим</span></button>
+                <span class="sr-only" id="rl-chaos-d" data-i18n="r.c.chaos.d">случайные сбои каждые несколько секунд</span>
+                <span class="rl-clock" id="rl-clock" aria-hidden="true">t = 0.0 s</span>
+              </div>
+            </div>
+            <div class="rl-stage" id="rl-stage">
+              <div class="lab-loader" id="rl-loader" role="status" aria-live="polite">
+                <div class="box">
+                  <div id="rl-loader-text"><span data-i18n="engine.loading">Загружаем движок на Go</span>…</div>
+                  <div class="bar indet" id="rl-loader-bar"><i></i></div>
+                </div>
+              </div>
+            </div>
+            <div class="rl-legend" aria-hidden="true">
+              <span><i class="req"></i><span data-i18n="r.legend.req">запрос клиента</span></span>
+              <span><i class="msg"></i><span data-i18n="r.legend.msg">сообщение / команда</span></span>
+              <span><i class="retry"></i><span data-i18n="r.legend.retry">повтор / повторная доставка</span></span>
+              <span><i class="lost"></i><span data-i18n="r.legend.lost">потеряно в сети</span></span>
+            </div>
+          </div>
+        </div>
+
+        <div class="rl-below">
+          <div class="rl-controls">
+            <div class="lab-hint" id="rl-hint" role="status" aria-live="polite" hidden></div>
+            <div class="lab-group" role="group" aria-labelledby="g-workers">
+              <h3 id="g-workers" data-i18n="r.g.workers">Обработчик падает</h3>
+              <div class="lab-ctrl">
+                <button class="lab-btn" type="button" data-fault="crash_before_cmd" data-i18n="r.f.crash_before_cmd">до команды</button>
+                <button class="lab-btn" type="button" data-fault="crash_after_cmd" data-i18n="r.f.crash_after_cmd">после команды</button>
+                <button class="lab-btn" type="button" data-fault="crash_before_save" data-i18n="r.f.crash_before_save">до сохранения</button>
+              </div>
+            </div>
+            <div class="lab-group" role="group" aria-labelledby="g-net">
+              <h3 id="g-net" data-i18n="r.g.net">Брокер и сеть</h3>
+              <div class="lab-ctrl">
+                <button class="lab-btn" type="button" id="rl-broker" aria-pressed="false" data-i18n="r.f.broker">Отключить брокер</button>
+                <button class="lab-btn" type="button" data-fault="link_drop" data-i18n="r.f.link_drop">Обрыв после команды</button>
+                <button class="lab-btn" type="button" data-fault="dup_delivery" data-i18n="r.f.dup_delivery">Повторная доставка</button>
+              </div>
+            </div>
+            <div class="lab-group" role="group" aria-labelledby="g-load">
+              <h3 id="g-load" data-i18n="r.g.load">Клиент и нагрузка</h3>
+              <div class="lab-ctrl">
+                <button class="lab-btn" type="button" data-fault="spike" data-i18n="r.f.spike">Всплеск запросов</button>
+                <button class="lab-btn" type="button" id="rl-slow" aria-pressed="false" data-i18n="r.f.slow">Медленная внешняя система</button>
+                <button class="lab-btn" type="button" data-fault="client_retry" data-i18n="r.f.client_retry">Повтор клиентом</button>
+              </div>
+            </div>
+          </div>
+          <div class="lab-journal">
+            <div class="lab-journal-head">
+              <h3 data-i18n="r.j.title">Журнал событий</h3>
+              <label><input type="checkbox" id="rl-all" /> <span data-i18n="r.j.all">показывать обычные события</span></label>
+            </div>
+            <ol id="rl-log" role="log" aria-live="off" aria-labelledby="rl-log-side">
+              <li class="empty" data-i18n="r.j.empty">Пока тихо. Нажмите любую кнопку сбоя — здесь появится, что произошло и почему.</li>
+            </ol>
+            <div class="lab-journal-head foot">
+              <span id="rl-log-side">показан журнал: надёжная</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="lab-info">
+          <div class="lab-panel">
+            <div class="eyebrow" data-i18n="where.eyebrow">ГДЕ ЭТО НУЖНО</div>
+            <h3 data-i18n="where.title">Везде, где повтор стоит денег или доверия</h3>
+            <div class="lab-where">
+              <div><b data-i18n="where.1.k">Автодозвон и уведомления</b><span data-i18n="where.1.v">Второй звонок или второе SMS тому же клиенту — жалоба и лишние расходы. Потерянный звонок — упущенная продажа.</span></div>
+              <div><b data-i18n="where.2.k">Платежи и списания</b><span data-i18n="where.2.v">Двойное списание — возврат, разбирательство и потеря доверия. Потерянный платёж — расхождение в отчётах.</span></div>
+              <div><b data-i18n="where.3.k">Интеграции с внешними API</b><span data-i18n="where.3.v">Госреестры, банки, провайдеры: сеть рвётся, ответы теряются. Нужно знать, что запрос выполнен ровно один раз.</span></div>
+              <div><b data-i18n="where.4.k">Выдача кредитов и заявки</b><span data-i18n="where.4.v">Заявка не должна исчезнуть из-за сбоя брокера и не должна выдать деньги дважды из-за повтора.</span></div>
+            </div>
+          </div>
+          <div class="lab-panel">
+            <div class="eyebrow" data-i18n="proof.eyebrow">ЧТО ДОКАЗАНО</div>
+            <h3 data-i18n="proof.title">Инварианты, а не обещания</h3>
+            <ul class="lab-proof">
+              <li data-i18n="proof.1">Ни одной потери: каждая принятая задача рано или поздно выполнена — после любых сбоев.</li>
+              <li data-i18n="proof.2">Ни одной двойной команды: внешняя система выполняет каждую операцию не больше одного раза.</li>
+              <li data-i18n="proof.3">Неясный исход не повторяется вслепую: такие задачи уходят на сверку по ключу операции.</li>
+              <li data-i18n="proof.4">Одинаковое зерно — одинаковый результат: симуляция детерминирована, любой сбой воспроизводим.</li>
+            </ul>
+            <p class="lab-note" data-i18n="proof.test">Property-тест на Go прогоняет 400 случайных миров: число обработчиков, нагрузка, хаос, ручные сбои в случайные моменты. В надёжной реализации — 0 потерь и 0 двойных команд в каждый момент и ровно одно выполнение каждой операции в конце. В наивной на тех же входах находятся и потери, и двойные команды.</p>
+            <p class="lab-note"><a class="lab-link" href="https://github.com/nurtidev/portfolio/blob/main/lab/engine/reliability/reliability_test.go" target="_blank" rel="noopener" data-i18n="proof.test.link">Посмотреть тест</a></p>
+            <p class="lab-note small" data-i18n="proof.cost">Цена надёжности тоже видна: на сбоях надёжная реализация иногда отвечает дольше — сверка ждёт, пока исход прояснится. Это осознанный выбор: лучше на секунды позже, чем дважды.</p>
+            <p class="lab-note small" data-i18n="proof.model">Брокер и БД — модели: брокер с доставкой «хотя бы один раз», БД с атомарными обновлениями строки. В продакшне это Kafka и PostgreSQL; здесь проверяется логика поверх их гарантий.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ── Demo 02 ─────────────────────────────────────────────────────── -->
+    <section class="lab-demo sp-demo" id="spikes" aria-labelledby="sp-title">
+      <div class="shell">
+        <div class="section-head">
+          <div class="eyebrow" data-i18n="sp.eyebrow">ДЕМО 02</div>
+          <div>
+            <h2 class="section-title" id="sp-title" data-i18n="sp.title">Ранние всплески в потоке</h2>
+            <p class="lab-lead" style="margin: 14px 0 0" data-i18n="sp.lead">Негатив о компании, жалобы на сбой, волна мошенников — всё начинается с нескольких сообщений и за час-два становится лавиной. Ниже — поток упоминаний по пяти темам и два детектора на нём. Запустите резонанс и посмотрите, кто заметит раньше.</p>
+          </div>
+        </div>
+
+        <div class="sp-top">
+          <div class="lab-seg" role="group" aria-labelledby="sp-mode-label" id="sp-mode">
+            <span class="sr-only" id="sp-mode-label" data-i18n="sp.mode.label">Режим</span>
+            <button type="button" data-mode="live" aria-pressed="true" data-i18n="sp.mode.live">Живой поток</button>
+            <button type="button" data-mode="backtest" aria-pressed="false" data-i18n="sp.mode.backtest">Проверка на прошлых данных</button>
+          </div>
+          <div class="sp-opt">
+            <span class="k" id="sp-profile-label" data-i18n="sp.profile.label">Клиент</span>
+            <div class="lab-seg" role="group" aria-labelledby="sp-profile-label" id="sp-profile">
+              <button type="button" data-p="bank" aria-pressed="true" data-i18n="sp.profile.bank">Банк</button>
+              <button type="button" data-p="shop" aria-pressed="false" data-i18n="sp.profile.shop">Интернет-магазин</button>
+              <button type="button" data-p="telecom" aria-pressed="false" data-i18n="sp.profile.telecom">Оператор связи</button>
+            </div>
+          </div>
+        </div>
+        <p class="sp-mode-desc" id="sp-mode-desc" data-i18n="sp.mode.live.d">Синтетический поток упоминаний компании в СМИ и соцсетях. Ночью тихо, днём пик, в выходные спокойнее; бывают пресс-релизы, которые перепечатывают все, и записи, которые приходят с опозданием. 1× — 10 минут модели в секунду.</p>
+
+        <div class="sp-fair">
+          <p><b data-i18n="sp.fair.k">Честное сравнение</b> <span id="sp-fair-v">Оба детектора подобраны одной процедурой на одной и той же истории — 14 дней фона без резонансов — под один бюджет ложных тревог на все темы.</span></p>
+          <div class="sp-opt">
+            <span class="k" id="sp-budget-label" data-i18n="sp.budget.label">Бюджет ложных тревог</span>
+            <div class="lab-seg" role="group" aria-labelledby="sp-budget-label" id="sp-budget">
+              <button type="button" data-b="0.5" aria-pressed="false">0.5</button>
+              <button type="button" data-b="1" aria-pressed="true">1</button>
+              <button type="button" data-b="2" aria-pressed="false">2</button>
+              <button type="button" data-b="4" aria-pressed="false">4</button>
+            </div>
+            <span class="k" data-i18n="sp.budget.unit">в сутки</span>
+          </div>
+        </div>
+
+        <div class="sp-lead" id="sp-lead" role="status" data-tone="">
+          <div class="sp-lead-k"><span data-i18n="sp.lead.k">опережение</span><span class="v">—</span></div>
+          <p class="m" data-i18n="sp.lead.idle">Запустите резонанс в любой теме — здесь появится, на сколько минут раньше его заметил ранний детектор.</p>
+        </div>
+
+        <div class="lab-score sp-score" id="sp-score"></div>
+        <p class="sp-caption" data-i18n="sp.score.caption">Тот же поток, тот же бюджет ложных тревог, два детектора. Счёт идёт с начала прогона.</p>
+
+        <div class="lab-panel sp-panel">
+          <div class="sp-bar">
+            <div class="lab-ctrl">
+              <button class="lab-btn" type="button" id="sp-pause" aria-pressed="false"><span aria-hidden="true">❚❚</span> <span data-i18n="sp.c.run">Пауза</span></button>
+              <div class="lab-seg sp-speed" role="group" aria-label="Скорость" data-i18n-label="sp.c.speed" id="sp-speed">
+                <button type="button" data-speed="0.5" aria-pressed="false">½×</button>
+                <button type="button" data-speed="1" aria-pressed="true">1×</button>
+                <button type="button" data-speed="3" aria-pressed="false">3×</button>
+                <button type="button" data-speed="10" aria-pressed="false">10×</button>
+              </div>
+              <button class="lab-btn" type="button" id="sp-reset">↺ <span data-i18n="sp.c.reset">Сброс</span></button>
+            </div>
+            <span class="sp-clock" id="sp-clock" aria-hidden="true">вт 09:00</span>
+          </div>
+          <div class="sp-topics" id="sp-topics" role="group" aria-label="Тема на графике" data-i18n-label="sp.topics.label"></div>
+          <div class="sp-stage" id="sp-stage">
+            <div class="lab-loader" id="sp-loader" role="status" aria-live="polite">
+              <div class="box">
+                <div id="sp-loader-text"><span data-i18n="engine.loading">Загружаем движок на Go</span>…</div>
+                <div class="bar indet" id="sp-loader-bar"><i></i></div>
+              </div>
+            </div>
+          </div>
+          <div class="sp-legend" aria-hidden="true">
+            <span><i class="v"></i><span data-i18n="sp.legend.v">упоминаний за 5 мин (без дублей и перепечаток)</span></span>
+            <span><i class="band"></i><span data-i18n="sp.legend.band">обычный уровень и коридор</span></span>
+            <span><i class="r"></i><span data-i18n="sp.legend.r">все сообщения — их считает порог</span></span>
+            <span><i class="thr"></i><span data-i18n="sp.legend.thr">порог простого детектора</span></span>
+            <span><i class="f"></i><span data-i18n="sp.legend.f">итог с поздними записями</span></span>
+            <span><i class="tri n"></i><i class="tri e"></i><span data-i18n="sp.legend.alarm">тревога: порог / ранний</span></span>
+            <span><i class="res"></i><span data-i18n="sp.legend.res">резонанс (истина симуляции)</span></span>
+          </div>
+        </div>
+
+        <div class="sp-below">
+          <div class="sp-controls">
+            <div class="lab-hint" id="sp-hint" role="status" aria-live="polite" hidden></div>
+            <div class="lab-group sp-live" role="group" aria-labelledby="sp-g-event">
+              <h3 id="sp-g-event">Событие в теме «Приложение и сбои»</h3>
+              <div class="lab-ctrl">
+                <button class="lab-btn sp-go" type="button" id="sp-res"><span aria-hidden="true">↗</span> <span data-i18n="sp.a.res">Запустить резонанс</span></button>
+                <button class="lab-btn" type="button" id="sp-planned" data-i18n="sp.a.planned">Пресс-релиз</button>
+                <button class="lab-btn" type="button" id="sp-redeliver" data-i18n="sp.a.redeliver">Повторная доставка</button>
+              </div>
+            </div>
+            <div class="lab-group sp-live" role="group" aria-labelledby="sp-g-time">
+              <h3 id="sp-g-time" data-i18n="sp.g.time">Перемотать к</h3>
+              <div class="lab-ctrl">
+                <button class="lab-btn" type="button" data-skip="180" data-i18n="sp.a.night">ночи, 03:00</button>
+                <button class="lab-btn" type="button" data-skip="420" data-i18n="sp.a.morning">утру, 07:00</button>
+                <button class="lab-btn" type="button" data-skip="720" data-i18n="sp.a.day">полудню, 12:00</button>
+              </div>
+            </div>
+            <div class="lab-group sp-btonly" role="group" aria-labelledby="sp-g-bt">
+              <h3 id="sp-g-bt" data-i18n="sp.g.bt">Прогон истории</h3>
+              <div class="lab-ctrl">
+                <button class="lab-btn" type="button" id="sp-bt-end">⏭ <span data-i18n="sp.a.bt.end">До конца</span></button>
+                <button class="lab-btn" type="button" id="sp-bt-restart">↺ <span data-i18n="sp.a.bt.restart">Сначала</span></button>
+              </div>
+              <div class="sp-progress"><div class="sp-progress-bar"><i id="sp-bt-bar"></i></div><span id="sp-bt-progress"></span></div>
+              <table class="sp-eps">
+                <caption data-i18n="sp.bt.eps">Резонансы в истории</caption>
+                <thead><tr><th scope="col">t</th><th scope="col"></th><th scope="col" class="e" data-i18n="sp.det.early.short">ранний</th><th scope="col" class="n" data-i18n="sp.det.naive.short">порог</th><th scope="col"></th></tr></thead>
+                <tbody id="sp-bt-rows"></tbody>
+              </table>
+            </div>
+          </div>
+          <div class="lab-journal sp-journal">
+            <div class="lab-journal-head">
+              <h3 id="sp-feed-title" data-i18n="sp.feed.title">Лента тревог</h3>
+              <label><input type="checkbox" id="sp-sys" checked /> <span data-i18n="sp.feed.sys">события потока</span></label>
+            </div>
+            <ol id="sp-feed" role="log" aria-live="off" aria-labelledby="sp-feed-title">
+              <li class="empty" data-i18n="sp.feed.empty">Тревог пока нет. Запустите резонанс, пресс-релиз или повторную доставку — здесь появится, кто сработал и почему.</li>
+            </ol>
+            <div class="lab-journal-head foot">
+              <span id="sp-marks">отметьте тревоги ✓ или ✕ — здесь появится ваш счёт; на детекторы это не влияет</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="lab-info">
+          <div class="lab-panel">
+            <div class="eyebrow" data-i18n="sp.where.eyebrow">ГДЕ ЭТО НУЖНО</div>
+            <h3 data-i18n="sp.where.title">Везде, где лавина начинается с нескольких сообщений</h3>
+            <div class="lab-where">
+              <div><b data-i18n="sp.where.1.k">Мониторинг СМИ и соцсетей</b><span data-i18n="sp.where.1.v">Негатив о бренде набирает обороты за час-два. Узнать на 10–25 минут раньше — успеть ответить до того, как историю подхватят крупные каналы.</span></div>
+              <div><b data-i18n="sp.where.2.k">Жалобы в поддержку</b><span data-i18n="sp.where.2.v">Одна и та же проблема у многих клиентов: сбой приложения, задержка доставки. Ранний сигнал — дежурный чинит до лавины обращений.</span></div>
+              <div><b data-i18n="sp.where.3.k">Мошеннические волны</b><span data-i18n="sp.where.3.v">Звонки «от имени банка», фишинговые ссылки: волна начинается с единичных сообщений из разных мест. А перепечатка одной новости — не волна.</span></div>
+              <div><b data-i18n="sp.where.4.k">Метрики продаж и сервисов</b><span data-i18n="sp.where.4.v">Падение конверсии, рост ошибок оплаты, всплеск отказов. Ночь, выходные и сезонность сбивают простые пороги — нужен «обычный уровень для этого часа».</span></div>
+            </div>
+          </div>
+          <div class="lab-panel">
+            <div class="eyebrow" data-i18n="sp.proof.eyebrow">ЧТО ДОКАЗАНО</div>
+            <h3 data-i18n="sp.proof.title">Проверено тестами на Go</h3>
+            <ul class="lab-proof">
+              <li data-i18n="sp.proof.1">Без подглядывания в будущее: удаляем из записи всё, что пришло после момента t, — оценки и тревоги до t совпадают до бита. Проверено в четырёх точках прогона.</li>
+              <li data-i18n="sp.proof.2">При равном бюджете ранний в среднем раньше: 144 резонанса в 24 случайных мирах, в случайное время суток — на 11 минут, раньше в 77% случаев, пропусков 0 против 3. Тест требует не меньше 8 минут и 70%.</li>
+              <li data-i18n="sp.proof.3">Бюджет держится на новых данных: неделя без резонансов в 20 мирах — 1,12 ложной тревоги в сутки у порога и 1,19 у раннего при бюджете 1.</li>
+              <li data-i18n="sp.proof.4">Повторы ничего не меняют: с повторной доставкой и без — те же тревоги раннего в те же минуты; простой счётчик на тех же повторах дал 104 лишние тревоги. Один резонанс — одна тревога.</li>
+              <li data-i18n="sp.proof.5">Пресс-релиз — не волна: из 30 перепечатанных пресс-релизов ранний не сработал ни на одном, порог — на 8.</li>
+              <li data-i18n="sp.proof.6">Где выигрыш, а где нет — тоже тест: резонанс в 03:00, 07:00 и 22:00 ранний замечает на 21–25 минут раньше, в 15:00 — на 12. В полдень рабочего дня простой порог раньше, в среднем на 14 минут: его единственное число подобрано ровно под этот пик.</li>
+            </ul>
+            <p class="lab-note"><a class="lab-link" href="https://github.com/nurtidev/portfolio/blob/main/lab/engine/spikes/spikes_test.go" target="_blank" rel="noopener" data-i18n="sp.proof.test.link">Посмотреть тесты</a></p>
+            <p class="lab-note small" data-i18n="sp.proof.peak">Вывод (это уже не тест): в продакшне их ставят вместе — ранний детектор как основной сигнал, простой порог как страховка на дневной пик.</p>
+            <p class="lab-note small" data-i18n="sp.proof.miss">Все пропуски в тестах — у обоих детекторов — случаются, когда детектор уже в тревоге из-за предыдущей ложной: начало нового резонанса тонет в открытом эпизоде. В ленте это подписано.</p>
+            <p class="lab-note small" data-i18n="sp.proof.model">Поток синтетический: генератор с суточным и недельным ритмом, шумом, пресс-релизами и поздними записями. В продакшне это очередь сообщений и аналитическая БД (Kafka, ClickHouse); здесь проверяется логика детектора, а не инфраструктура.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ── Demo 03 ─────────────────────────────────────────────────────── -->
+    <section class="lab-demo af-demo" id="antifraud" aria-labelledby="af-title">
+      <div class="shell">
+        <div class="section-head">
+          <div class="eyebrow" data-i18n="af.eyebrow">ДЕМО 03</div>
+          <div>
+            <h2 class="section-title" id="af-title" data-i18n="af.title">Антифрод: связанные аккаунты</h2>
+            <p class="lab-lead" style="margin: 14px 0 0" data-i18n="af.lead">Скидка новичка, промокод, бонус «пригласи друга» — ферма аккаунтов забирает эти деньги за минуты. Ниже один поток покупок: честные покупатели, в том числе семьи на одном Wi-Fi и офис за одним IP, и атаки, которые запускаете вы. Два способа защиты решают по одним и тем же событиям.</p>
+          </div>
+        </div>
+
+        <div class="af-top">
+          <div>
+            <div class="lab-seg" role="group" aria-labelledby="af-mode-label" id="af-mode">
+              <span class="sr-only" id="af-mode-label" data-i18n="af.mode.label">Способ защиты</span>
+              <button type="button" data-view="naive" data-tone="bad" aria-pressed="false" data-i18n="af.mode.naive">Наивные правила</button>
+              <button type="button" data-view="graph" data-tone="good" aria-pressed="true" data-i18n="af.mode.graph">Граф связей</button>
+            </div>
+            <p class="af-desc" id="af-mode-desc" data-i18n="af.mode.graph.d">Аккаунты связаны через общие устройства, карты и номера (у сети слабый вес — она одна ничего не решает). Решение — по тому, что делает вся группа, с объяснением и мягкими ступенями: отложить бонус → SMS → отказ в скидке, но не в покупке → на разбор.</p>
+          </div>
+          <div>
+            <div class="lab-seg" role="group" aria-labelledby="af-run-label" id="af-run">
+              <span class="sr-only" id="af-run-label" data-i18n="af.run.label">Режим</span>
+              <button type="button" data-quiet="0" aria-pressed="true" data-i18n="af.run.live">Боевой</button>
+              <button type="button" data-quiet="1" aria-pressed="false" data-i18n="af.run.quiet">Тихий</button>
+            </div>
+            <p class="af-run-d" id="af-run-desc" data-i18n="af.run.live.d">решения применяются</p>
+          </div>
+        </div>
+
+        <div class="lab-score" id="af-score"></div>
+        <p class="af-caption" data-i18n="af.score.caption">Одни и те же покупки и атаки, два способа защиты. Нажмите на колонку, чтобы показать её на графе.</p>
+
+        <div class="lab-panel">
+          <div class="af-bar">
+            <div class="lab-ctrl">
+              <button class="lab-btn" type="button" id="af-pause" aria-pressed="false"><span aria-hidden="true">❚❚</span> <span data-i18n="af.c.run">Пауза</span></button>
+              <div class="lab-seg af-speed" role="group" aria-label="Скорость" data-i18n-label="af.c.speed" id="af-speed">
+                <button type="button" data-speed="0.5" aria-pressed="false">½×</button>
+                <button type="button" data-speed="1" aria-pressed="true">1×</button>
+                <button type="button" data-speed="2" aria-pressed="false">2×</button>
+                <button type="button" data-speed="4" aria-pressed="false">4×</button>
+              </div>
+              <button class="lab-btn" type="button" id="af-reset">↺ <span data-i18n="af.c.reset">Сброс</span></button>
+            </div>
+            <span class="af-clock" id="af-clock" aria-hidden="true">10:00</span>
+          </div>
+          <div class="af-wrap">
+            <div class="af-stage" id="af-stage">
+              <div class="af-quiet" id="af-quiet" data-i18n="af.quiet.banner" hidden>ТИХИЙ РЕЖИМ · решения отмечаются, но не применяются</div>
+              <div class="lab-loader" id="af-loader" role="status" aria-live="polite">
+                <div class="box">
+                  <div id="af-loader-text"><span data-i18n="engine.loading">Загружаем движок на Go</span>…</div>
+                  <div class="bar indet" id="af-loader-bar"><i></i></div>
+                </div>
+              </div>
+            </div>
+            <div class="af-insp" id="af-insp"></div>
+          </div>
+          <div class="af-legend" aria-hidden="true">
+            <span><svg viewBox="-7 -7 14 14"><circle r="5" fill="var(--fg-dim)"/></svg><span data-i18n="af.legend.acc">аккаунт</span></span>
+            <span><svg viewBox="-7 -7 14 14"><g class="xid k-dev"><rect x="-4.5" y="-4.5" width="9" height="9" rx="2"/></g></svg><span data-i18n="af.legend.dev">устройство</span></span>
+            <span><svg viewBox="-7 -7 14 14"><g class="xid k-card"><rect x="-6" y="-4" width="12" height="8" rx="1.5"/></g></svg><span data-i18n="af.legend.card">карта</span></span>
+            <span><svg viewBox="-7 -7 14 14"><g class="xid k-phone"><rect x="-4" y="-4" width="8" height="8" transform="rotate(45)"/></g></svg><span data-i18n="af.legend.phone">номер</span></span>
+            <span><svg viewBox="-7 -7 14 14"><g class="xid k-net"><circle r="5.5"/></g></svg><span data-i18n="af.legend.net">сеть (слабая связь)</span></span>
+            <span class="sep"></span>
+            <span><i></i><span data-i18n="af.legend.allow">пропущен</span></span>
+            <span data-legend-graph><i class="s-hold"></i><span data-i18n="af.legend.hold">бонус отложен</span></span>
+            <span data-legend-graph><i class="s-sms"></i><span data-i18n="af.legend.sms">SMS-проверка</span></span>
+            <span data-legend-graph><i class="s-deny"></i><span data-i18n="af.legend.deny">отказ в скидке</span></span>
+            <span data-legend-graph><i class="s-review"></i><span data-i18n="af.legend.review">на разборе</span></span>
+            <span data-legend-naive hidden><i class="s-review"></i><span data-i18n="af.legend.block">заблокирован</span></span>
+          </div>
+        </div>
+
+        <div class="af-below">
+          <div class="af-controls">
+            <div class="lab-hint" id="af-hint" role="status" aria-live="polite" hidden></div>
+            <div class="lab-group" role="group" aria-labelledby="af-g-attacks">
+              <h3 id="af-g-attacks" data-i18n="af.g.attacks">Запустить атаку</h3>
+              <div class="lab-ctrl">
+                <button class="lab-btn" type="button" data-attack="farm"><span class="k" aria-hidden="true">●</span><span data-i18n="af.a.farm">Ферма аккаунтов</span></button>
+                <button class="lab-btn" type="button" data-attack="promo"><span class="k" aria-hidden="true">●</span><span data-i18n="af.a.promo">Перебор промокодов</span></button>
+                <button class="lab-btn" type="button" data-attack="ring"><span class="k" aria-hidden="true">●</span><span data-i18n="af.a.ring">Реферальное кольцо</span></button>
+                <button class="lab-btn" type="button" data-attack="rereg"><span class="k" aria-hidden="true">●</span><span data-i18n="af.a.rereg">Повторная регистрация</span></button>
+              </div>
+            </div>
+            <div class="lab-group honest" role="group" aria-labelledby="af-g-honest">
+              <h3 id="af-g-honest" data-i18n="af.g.honest">Честные, но похожи на атаку</h3>
+              <div class="lab-ctrl">
+                <button class="lab-btn" type="button" data-attack="family"><span class="k" aria-hidden="true">●</span><span data-i18n="af.a.family">Новый член семьи</span></button>
+                <button class="lab-btn" type="button" data-attack="office"><span class="k" aria-hidden="true">●</span><span data-i18n="af.a.office">Заказы офиса</span></button>
+                <button class="lab-btn" type="button" data-attack="famref"><span class="k" aria-hidden="true">●</span><span data-i18n="af.a.famref">Мама приглашает дочь</span></button>
+              </div>
+            </div>
+          </div>
+          <div class="lab-journal">
+            <div class="lab-journal-head">
+              <h3 data-i18n="af.j.title">Лента решений</h3>
+              <label><input type="checkbox" id="af-all" /> <span data-i18n="af.j.all">показывать обычные</span></label>
+            </div>
+            <ol id="af-log" role="log" aria-live="off" aria-labelledby="af-log-side">
+              <li class="empty" data-i18n="af.j.empty">Пока всё спокойно: честные покупки проходят молча. Запустите атаку или честный сценарий — здесь появится, что решила система и почему.</li>
+            </ol>
+            <div class="lab-journal-head foot">
+              <span id="af-log-side">лента: граф связей</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="lab-info">
+          <div class="lab-panel">
+            <div class="eyebrow" data-i18n="af.where.eyebrow">ГДЕ ЭТО НУЖНО</div>
+            <h3 data-i18n="af.where.title">Везде, где выгода выдаётся за новый аккаунт</h3>
+            <div class="lab-where">
+              <div><b data-i18n="af.where.1.k">Продажа билетов</b><span data-i18n="af.where.1.v">Фермы аккаунтов скупают квоты и берут скидку новичка на каждый аккаунт. Отказ в скидке без отказа в покупке не теряет честного зрителя.</span></div>
+              <div><b data-i18n="af.where.2.k">Промокоды и реферальные программы</b><span data-i18n="af.where.2.v">Перебор кодов и «пригласи себя сам» — прямые потери маркетингового бюджета. Отложенное начисление даёт время увидеть кольцо.</span></div>
+              <div><b data-i18n="af.where.3.k">Кредиты и заявки</b><span data-i18n="af.where.3.v">Одни и те же телефоны, устройства и карты в заявках на разные имена — признак кредитной фермы или подставных лиц.</span></div>
+              <div><b data-i18n="af.where.4.k">Отметки посещаемости</b><span data-i18n="af.where.4.v">Один телефон отмечает нескольких людей — связь «устройство — человек» видна так же, а семья или общежитие на одном Wi-Fi не страдают.</span></div>
+              <div><b data-i18n="af.where.5.k">Маркетплейсы</b><span data-i18n="af.where.5.v">Накрутка отзывов и бонусов продавца связанными аккаунтами. Честные покупатели из одного офиса продолжают покупать.</span></div>
+            </div>
+          </div>
+          <div class="lab-panel">
+            <div class="eyebrow" data-i18n="af.proof.eyebrow">ЧТО ДОКАЗАНО</div>
+            <h3 data-i18n="af.proof.title">Проверено тестами, а не на глаз</h3>
+            <ul class="lab-proof">
+              <li data-i18n="af.proof.1">Отказ в скидке никогда не блокирует покупку: в графе нет решения «блок», ни одна покупка не отклонена ни в одном из миров.</li>
+              <li data-i18n="af.proof.2">Честных не режем: жёстких отказов честным меньше 2% в каждом из 300 случайных миров (в текущем прогоне — 0 из 26 тысяч). Сомнительные случаи — б/у телефон, новая семья — получают SMS-проверку, а не отказ.</li>
+              <li data-i18n="af.proof.3">Атаки ловятся: не меньше 95% ферм и 90% колец, не меньше 80% денег, которые ушли бы мошенникам, остаются у бизнеса.</li>
+              <li data-i18n="af.proof.4">Наивные пороги не спасают: 88 сочетаний порогов по IP (2–50) и устройству (1–10) — ни одно не ловит половину ферм, не заблокировав 5% и больше семей, офисов и абонентов мобильного оператора.</li>
+              <li data-i18n="af.proof.5">Одно зерно — один и тот же мир и одни и те же решения: любой случай воспроизводим.</li>
+            </ul>
+            <p class="lab-note" data-i18n="af.proof.test">Property-тест прогоняет 300 случайных миров: размеры семей и офисов, доля абонентов за одним IP мобильного оператора, частота покупок, какие атаки и честные сценарии запускаются и когда. Мутационная проверка: если дать сети сильный вес, убрать счёт попыток скидки или превратить отказ в скидке в отказ в покупке — тесты падают.</p>
+            <p class="lab-note"><a class="lab-link" href="https://github.com/nurtidev/portfolio/blob/main/lab/engine/antifraud/antifraud_test.go" target="_blank" rel="noopener" data-i18n="af.proof.test.link">Посмотреть тесты</a></p>
+            <p class="lab-note small" data-i18n="af.proof.cost">Цена тоже видна: первые 2–3 аккаунта фермы проходят — граф ещё не видит связей; часть честных получает SMS-проверку. Это осознанный выбор: лучше попросить код, чем отказать вслепую.</p>
+            <p class="lab-note small" data-i18n="af.proof.model">Граф здесь — структура в памяти Go (объединение по весам признаков), без базы и машинного обучения; атакующие в модели не подстраиваются под решения. В продакшне признаки считаются потоком, граф живёт в PostgreSQL или ClickHouse, а пороги подбираются в тихом режиме на реальных данных.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="lab-foot shell">
+    <span data-i18n="foot.left">© nurtilek.assankhan · лаборатория · 2026</span>
+    <span data-i18n="foot.right">Go → WebAssembly · без сервера · без cookies</span>
+  </footer>
+
+  <noscript><p class="shell" style="color: var(--fg-dim)">Демо работают на JavaScript + WebAssembly. / The demos need JavaScript and WebAssembly.</p></noscript>
+
+  <script src="i18n.js?v=3"></script>
+  <script src="reliability/i18n.js?v=1"></script>
+  <script src="wasm_exec.js?v=1"></script>
+  <script src="lab.js?v=3"></script>
+  <script src="reliability/demo.js?v=2"></script>
+  <script src="spikes/i18n.js?v=1"></script>
+  <script src="spikes/demo.js?v=1"></script>
+  <script src="antifraud/i18n.js?v=1"></script>
+  <script src="antifraud/demo.js?v=1"></script>
+</body>
+</html>

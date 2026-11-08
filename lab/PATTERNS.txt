@@ -1,0 +1,314 @@
+LAB — HOW IT IS BUILT AND HOW TO ADD A DEMO
+============================================
+
+/lab/ is a static page on nurti.dev (GitHub Pages, no build on the server).
+The demos are deterministic simulations written in Go, compiled to
+WebAssembly and driven by plain JS. No React/Babel on this page: first paint
+is static HTML (RU pre-rendered), JS only swaps strings and animates.
+
+Hard rules (from the owner):
+  * Generic systems on synthetic data. Never name or mirror a specific client,
+    tender or company the owner bids for. Facts about the owner only from his
+    profile (outside this repo).
+  * Kafka/PostgreSQL/etc. are MODELS inside Go and must be labelled as such.
+  * Plain business language first, terms only with an explanation.
+  * Demo = one clear contrast (naive vs reliable, before vs after) + a Go test
+    that proves the claim. The page must not claim what the test doesn't check.
+
+
+1. FILES
+--------
+lab/index.html              page: hero, demo cards, one <section> per demo
+lab/lab.css                 page shell + shared blocks (.lab-*) + demo 01 (.rl-*)
+lab/lab.js                  window.Lab: theme, language, i18n, engine loader
+lab/i18n.js                 shell strings (RU/EN)
+lab/reliability/i18n.js     demo 01 strings, incl. journal templates "ev.<kind>"
+lab/reliability/demo.js     demo 01 UI: scoreboard, SVG diagram, controls, journal
+lab/engine.wasm             BUILD OUTPUT, committed (Pages serves it as-is)
+lab/wasm_exec.js            BUILD OUTPUT, must match the Go that built the .wasm
+lab/build.sh                go test + GOOS=js GOARCH=wasm build + copy wasm_exec.js
+lab/engine/                 Go module github.com/nurtidev/portfolio/lab/engine
+  labapi/                   registry, Demo interface, JSON writer + flat parser
+  reliability/              demo 01 model, Pair, frame, tests
+  cmd/wasm/main.go          syscall/js bridge -> globalThis.labEngine
+
+Build:   bash lab/build.sh            (Git Bash on Windows is fine; Go 1.25+)
+Test:    cd lab/engine && go test ./...
+Serve:   python -m http.server 8765   (repo root) -> http://127.0.0.1:8765/lab/
+Size:    engine.wasm ~2.2 MB raw, ~630 KB gzip. The Go runtime floor alone is
+         ~1.75 MB / ~510 KB. DO NOT import fmt or encoding/json in non-test code:
+         reflection costs ~1 MB. Use labapi.JSON / labapi.ParseFlat / strconv.
+         Tests may use anything (they are not in the wasm).
+
+Cache busting: every asset in lab/index.html has ?v=N. Bump the ones you change
+(engine.wasm also in lab.js ENGINE_URL and in the <link rel=preload>).
+
+
+2. ENGINE API (Go side)
+-----------------------
+package labapi:
+
+  type Demo interface {
+      Step(n int) ([]byte, error)                 // advance n ticks (n may be 0), return frame JSON
+      Command(name string, arg []byte) ([]byte, error) // named action, arg is a flat JSON object
+  }
+  labapi.Register(name, func(cfg []byte) (labapi.Demo, error))   // call from init()
+
+  - Create/Step/Command/Destroy are wrapped with recover(): a panic becomes an
+    error instead of killing the Go runtime (and every demo on the page).
+  - Step is clamped to MaxStep=600 ticks per call.
+  - labapi.JSON: append-only writer, commas automatic:
+        var j labapi.JSON
+        j.Obj().KInt("t", 1).Key("xs").Arr().Int(1).Int(2).EndArr().EndObj()
+  - labapi.ParseFlat(b) -> Flat{...}: flat objects only;
+        f.Int("workers", 3), f.Float("rate", 0.05), f.Bool("on", false), f.Str("view", "x")
+
+JS bridge (cmd/wasm/main.go) exposes globalThis.labEngine:
+  version, goVersion, demos(), create(name, cfgJSON) -> '{"id":N}',
+  step(id, ticks) -> frameJSON, command(id, name, argJSON) -> frameJSON, destroy(id)
+  Every call returns a JSON string; failures are {"error":"..."}.
+  To add a demo package: blank-import it in cmd/wasm/main.go.
+
+Determinism: all randomness from math/rand/v2 PCG seeded from the config.
+Never iterate a Go map in simulation logic (order is random) - use slices.
+Same seed + same commands = byte-identical frames (there is a test for it).
+
+
+3. PAGE API (JS side, lab/lab.js)
+---------------------------------
+  Lab.addStrings({ru:{...}, en:{...}})   merge strings, re-apply [data-i18n]
+  Lab.t(key, {vars})                     "{n} items" templates
+  Lab.lang, Lab.onLang(fn)               current language + change hook
+  Lab.create(name, cfg) -> Promise<{step(n), cmd(name, arg), destroy()}>
+                                         step/cmd return the PARSED frame or null
+  Lab.onEngineProgress(fn)               {phase: download|start|ready|error, loaded, total, message}
+
+  i18n in HTML: <h2 data-i18n="key">RU text</h2>  (RU pre-rendered, EN swapped in)
+                aria-label: data-i18n-label="key"
+  When you edit a RU string in a *i18n.js file, edit the same element in index.html.
+
+  The engine is loaded once per page and shared by all demos. The download
+  starts on page load (preload + fetch with progress).
+
+
+4. DEMO 01 (reliability) — the reference implementation
+--------------------------------------------------------
+Model (engine/reliability):
+  client -> API -> DB(tasks + outbox) -> relay -> broker -> N workers -> external system
+  Two implementations run in LOCKSTEP inside a Pair on the same arrivals and the
+  same faults (two RNG streams owned by the Pair). The frame carries metrics and
+  events for both sides and tokens/nodes for the side being viewed, so the
+  mode toggle switches instantly without a reset.
+
+  Ground truth: the external system counts executions per operation. "lost" and
+  "dups" are computed by an audit (Sim.Audit), NOT reported by the implementation
+  under test. That is what makes the counters honest.
+
+  Faults are ARMED one-shots: they fire at the next moment they apply to (next
+  worker about to send, next reply...). The frame's "armed" map lets the UI
+  show "waiting for its moment" on the button.
+
+  1 tick = 100 ms model time. UI: 1x = 10 ticks/s. Timings in DefaultTiming().
+
+Frame (JSON) — see engine/reliability/frame.go for the exact shape:
+  {t, tickMs, view, m:{naive:{...}, reliable:{...}}, ev:{naive:[...], reliable:[...]},
+   armed:{fault:n}, toggles:{brokerUp, extSlow, chaos, paused, rate, workers, seed},
+   nodes:{apiq, outbox, tasks, rec, queue, exec, workers:[{s, ph, task, p}]},
+   tok:[{id, f, to, s, e, k}]}
+  Tokens carry start/end ticks; the page interpolates with the fractional tick,
+  so motion is smooth at any speed. Events are drained on every frame.
+  Events are language-neutral {t, k, l, task, w, n}; the page renders "ev.<k>"
+  templates. Levels: trace (hidden by default) | info | warn | bad | good.
+
+Commands: inject{fault} broker{on} slow{on} chaos{on,rate} rate{rate}
+          view{view} pause{on} reset{seed,workers}
+
+Tests (engine/reliability/reliability_test.go):
+  - every single fault vs the promise, with the expected safeguard in the journal
+  - broker outage, slow external system, spike/retry storm
+  - TestPropertyChaos: 400 random worlds; reliable: 0 lost / 0 dups at EVERY tick
+    and exactly-once after drain; naive must show both failure modes
+  - determinism (byte-identical frames), frame JSON == encoding/json semantics
+  Mutation-checked: removing the outbox row on lease requeue, or resending on
+  timeout, makes the tests fail. Keep it that way for new demos.
+
+
+5. ADDING DEMO 02 (spikes / streaming analytics) OR 03 (antifraud)
+------------------------------------------------------------------
+Go:
+  1. lab/engine/spikes/ (or antifraud/): model + a type implementing labapi.Demo,
+     register in init() under "spikes" / "antifraud".
+  2. If there is a "naive vs good" contrast, copy the Pair idea: both variants on
+     identical input from Pair-owned RNG streams.
+  3. Ground truth computed independently of the implementation under test.
+  4. Hand-written frame encoder (Frame.JSON) + a test comparing it with
+     encoding/json (copy TestFrameJSONMatchesStdlib).
+  5. A property test that backs every claim made on the page. Mutation-check it.
+  6. Blank-import the package in cmd/wasm/main.go; run lab/build.sh; check size.
+Page:
+  7. Replace the "soon" card in index.html (cards 2/3) with a live card linking
+     to #spikes / #antifraud; add a <section class="lab-demo" id="spikes">.
+     Alternate backgrounds: .lab-demo uses --bg-soft; give the next one
+     style="background: var(--bg)" or a modifier class.
+  8. lab/<demo>/i18n.js (window.LAB_I18N_<NAME>) + lab/<demo>/demo.js; include
+     them in index.html after lab.js. Prefix demo CSS classes (.sp-*, .af-*).
+  9. Update the main-page teaser (variants/v1-terminal/src/i18n.js -> lab.points
+     and lab.soon) and bump ?v= in index.html AND Portfolio.html (identical files).
+
+Reusable UI blocks (lab.css):
+  .lab-panel        bordered surface
+  .lab-seg          segmented switch; buttons with aria-pressed, data-tone="bad|good"
+  .lab-score        side-by-side counters; .lab-score-col[data-side][aria-pressed]
+                    .lab-big .v(.is-bad|.is-good) + .l, .lab-small .v + .l, .bump
+  .lab-btn          control button; aria-pressed for toggles; .armed + data-armed badge
+  .lab-group        titled group of buttons (h3 + .lab-ctrl)
+  .lab-hint         "what to watch" strip (role=status) shown after a button press
+  .lab-journal      event log (ol[role=log]); li[data-l=trace|info|warn|bad|good]
+                    with .t (time) .d (dot) .m (message)
+  .lab-loader       engine loading overlay with progress bar (.bar / .bar.indet)
+  .lab-fx           floating SVG labels (.bad/.good/.warn) over diagram nodes
+  .lab-info + .lab-where + .lab-proof   "where it matters" / "what is proven"
+  Colours: --accent (good), --bad, --warn, --info; *-soft backgrounds.
+  Theme tokens and fonts come from variants/v1-terminal/src/styles.css.
+
+Diagram pattern (reliability/demo.js):
+  - two hand-tuned layouts: horizontal (stage >= 640px) and vertical (phones);
+    rebuilt on resize via ResizeObserver, on language and on view change
+  - edges are cubic Béziers (4 points) or poly({pts}) polylines, keyed "from>to"
+    with the same node names the engine uses in tokens
+  - static SVG built once; per frame only text/attrs that changed are written;
+    token circles come from a pool
+  - simulation pauses when the whole demo section is off-screen (IntersectionObserver)
+  - prefers-reduced-motion: start paused; Pause button always available
+
+
+6. QUALITY BAR (checked for demo 01)
+------------------------------------
+  - 360px wide: no horizontal scroll; diagram switches to vertical layout
+  - dark + light themes; small text >= 4.5:1 (lab.css raises --fg-mute)
+  - keyboard: every control is a <button>; toggles use aria-pressed;
+    the SVG has <title>/<desc>; the journal is role=log (not live: too chatty),
+    a throttled sr-only live region announces notable events
+  - no console errors; wasm loads with a progress indicator
+  - go test ./... green; lab/build.sh prints the wasm size
+
+
+DEMO 02 (spikes) — early bursts in a stream
+-------------------------------------------
+Files: engine/spikes/{model,detect,world,frame,demo}.go, spikes_test.go;
+       spikes/{demo.js,i18n.js,spikes.css} (.sp-*, strings "sp.*").
+       Section #spikes sits between #reliability and #antifraud on --bg
+       (alternation: soft / plain / soft).
+
+Model: 1 tick = 1 model minute (minute 0 = Monday 00:00); page 1x = 10 ticks/s.
+  Gen produces mentions per topic (5 topics, weights per client profile):
+  daily + weekly season, ~8% day level, slow AR wobble, scheduled press
+  releases (1 publication + 25..70 copies), 10% late records (2..60 min).
+  Background and press releases come from one RNG stream, everything the user
+  adds (resonance, extra release) from another: the background is identical
+  whatever the user does. Resonance = logistic build-up of independent
+  publications (e-fold 12..16 min, ~80 min to mid-point), plateau, decay.
+  World = Gen (live) or a recorded []Event replayed by arrival (backtest).
+  Tick(t) delivers ONLY events with arrival == t, then evaluates every topic.
+
+Two detectors on the same deliveries:
+  naive: raw messages that ARRIVED in the last 5 minutes > H (per topic).
+  early: dedup by message id (ring bitset), each publication counted at most
+         Cap=3 times, count by publication minute; usual level per topic per
+         half-hour x {weekday, Sat, Sun} with interpolation, x today's level;
+         Poisson CUSUM for a 2.5x shift (robust clip per minute, expected
+         floored at 1/min); learning pauses during a clear burst.
+  Both: an alarm opens an episode; no new alarm until 45 quiet minutes.
+
+Calibration (the honest part): 3 weeks of history, week 1 warms up, days
+  7..20 fit both to the SAME total allowance = round(budget x 14) false
+  alarms (no resonances in history). Naive: per-topic H, allowance split by
+  weight, then topped up so integer steps don't leave budget unused. Early:
+  ONE pooled threshold (x sqrt(avg weight / weight)) — a per-topic fit with 3-4
+  allowed alarms is a noisy order statistic and blew the budget out of sample.
+  Profile/budget change = rebuild the world (same seed, ~0.2 s native).
+
+Ground truth (only the simulation knows it): an alarm is true if inside
+  [onset, end + 60] of a resonance in its topic; cause otherwise:
+  planned (release <= 60 min before) | dup (redelivery <= 6 min) | noise.
+  ResTruth.Busy records "detector already in an episode at onset": that is
+  the ONLY way either detector misses in the tests, and the feed says so.
+
+Frame: chart points are [t, v, r, b, c, f, s] 5-minute sums for the
+  selected topic; incremental (last 90 minutes, late records revise them)
+  unless full=true (topic/mode/reset). Backtest window = [t-300, t+60]: the
+  future part carries only f (final recorded value), everything else -1.
+  Events: alert | res_start | res_end | planned | dup | capped (sp.ev.<k>).
+  Commands: topic res planned redeliver profile budget mode skip end reset chart.
+
+Tests (spikes_test.go, ~40 s): determinism; JSON vs stdlib; calibration uses
+  the same allowance (budgets 0.5..4, all profiles); out of sample a week
+  without resonances stays at ~1.1-1.2/day for both (but the naive one spends
+  it at weekday peaks, 0 on weekends; the early one across the week — the
+  Fri-Sun backtest shows this and the page says why); 144 random resonances:
+  mean lead >= 8 min, ahead >= 70%, early misses <= naive, one early alarm
+  per resonance; redelivery: identical early alarms with and without;
+  press releases at 11:00 and 03:00 are not a wave; a resonance shifts the
+  next day's usual level < 5%; no look-ahead (delete deliveries after t,
+  everything up to t identical, and the run differs after t); backtest
+  scenario; lead by time of day (night/morning/evening ahead, NOON: the
+  naive threshold is ahead — the page says so).
+  Mutation-checked: no dedup, peek 1 minute ahead, no reprint cap, no episode
+  suppression, naive with double allowance, learning during bursts — each
+  makes the suite fail. Page numbers come from the t.Logf lines: rerun
+  `go test -v -run 'Leads|OutOfSample|Redelivery|Press|TimeOfDay' ./spikes`
+  after ANY model change and update sp.proof.* / card2 / the main teaser.
+
+
+DEMO 03 (antifraud) — linked accounts
+-------------------------------------
+Files: engine/antifraud/{model,campaign,graph,decide,events,frame,sim}.go,
+       antifraud_test.go; antifraud/{demo.js,i18n.js,antifraud.css} (.af-*,
+       strings "af.*" — the string dictionary is shared, always prefix keys).
+
+Model (engine/antifraud):
+  World = honest population (solo users, half of them behind ONE mobile
+  operator IP; families with home Wi-Fi, a shared tablet and a parent's card;
+  offices behind NAT, one with a corporate card) + scripted campaigns the user
+  launches: farm, promo, ring, rereg (attacks) and family, office, famref
+  (honest lookalikes). 1 tick = 1 model minute; page 1x = 2 ticks/s.
+  Each campaign has its own RNG stream (seed, 1000+id), so launching one does
+  not change the honest background. Ground truth (group kind) is only used for
+  counting and for the labels on the page — never by a decision side.
+
+  Graph: identifiers have weights (phone 1.0, card 0.9, device 0.6,
+  network 0.15); two accounts link when shared weights sum >= 0.5, so a
+  network alone never links. Clusters = union-find (links only added).
+  Two sides run in lockstep on the same actions (like demo 01's Pair):
+    naive: Block when accounts on one IP > 5 or on one device > 3 (purchase refused)
+    graph: score = sum of explainable reasons (decide.go Pts* constants),
+           ladder allow < 30 <= hold (referral) / sms (newcomer, promo) < 60
+           <= deny (discount, NOT purchase) < 85 <= review. Never Block.
+  Quiet mode: decisions recorded in metrics set [1] ("would"), set [0] gets
+  the action as allowed. Holds resolve after 90 ticks: cancelled if the
+  cluster got a hard decision meanwhile.
+
+Frame: {t, epoch, view, quiet, naiveIp, naiveDev, famFree,
+  m:{naive:[applied, decided], graph:[...]}, ev:{naive:[], graph:[]},
+  add:{full, g, a, x, e}, camps:[...]}. The graph is sent INCREMENTALLY
+  (add.full = start over, e.g. after reset). Command "inspect" {a} returns
+  {"inspect":{cl (graph cluster), nb (same IP/device), ln, reasons...}} and
+  does not drain events. Events carry reason codes + numbers; the page builds
+  sentences (af.r.<code>), shows the 2 strongest reasons, the rest in the
+  account card.
+
+Page: the force layout is JS (not part of the model, not deterministic):
+  inverse-square repulsion with a cutoff, springs (weak network edges long and
+  loose), centre pull, walls, alpha decay + reheat on new nodes. Identifiers
+  are drawn only once shared by 2+ accounts. Node colour = worst decision so
+  far for the viewed side; quiet decisions are hollow.
+
+Tests (antifraud_test.go): each attack on 60 seeds; honest lookalikes never
+  hard-hit by the graph while naive blocks them; TestPropertyRandomWorlds
+  (300 random worlds: graph hard-blocks < 2% of honest per world and < 0.5%
+  overall, catches >= 95% farms / 90% rings / 80% of money; naive hurts >= 30%
+  of shared households and misses farms); TestNaiveThresholdsCannotWin (88
+  limit pairs); TestDenyDiscountNotPurchase; quiet mode; determinism; JSON vs
+  stdlib. Mutation-checked: network weight 0.6, no attempt velocity, deny ->
+  refused purchase, no self-referral, no re-registration signal, no promo
+  failures, no hold, sms -> deny: each makes the suite fail.

@@ -169,6 +169,35 @@ function Architecture({ t }) {
 
 }
 
+function LabTeaser({ t }) {
+  const l = t.lab;
+  return (
+    <section className="section" id="lab">
+      <div className="shell">
+        <div className="section-head">
+          <div className="eyebrow">{l.eyebrow}</div>
+          <h2 className="section-title">{l.title}</h2>
+        </div>
+        <div className="lab-teaser">
+          <div>
+            <p className="lab-teaser-body">{l.body}</p>
+            <a className="btn btn-primary" href="lab/#reliability">
+              {l.cta}
+              <span className="arrow">→</span>
+            </a>
+          </div>
+          <div>
+            <ul className="lab-teaser-points">
+              {l.points.map((p, i) => <li key={i}>{p}</li>)}
+            </ul>
+            <p className="lab-teaser-soon">{l.soon}</p>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
 function GameSection({ t }) {
   return (
     <section className="section" id="game">
@@ -264,5 +293,6 @@ window.Experience = Experience;
 window.Projects = Projects;
 window.Architecture = Architecture;
 window.GameSection = GameSection;
+window.LabTeaser = LabTeaser;
 window.Stack = Stack;
 window.Contact = Contact;

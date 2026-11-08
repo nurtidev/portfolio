@@ -16,6 +16,7 @@ function Nav({ lang, setLang, theme, setTheme, t }) {
         </a>
         <div className="nav-links">
           {links.map((l) => <a key={l.href} href={l.href}>{l.label}</a>)}
+          <a className="nav-lab" href="lab/">{t.nav.lab}</a>
         </div>
         <div className="nav-tools">
           <button
@@ -94,6 +95,7 @@ function App() {
       <About t={t} />
       <Experience t={t} />
       <Projects t={t} />
+      <LabTeaser t={t} />
       <GameSection t={t} />
       <StackSection t={t} lang={lang} />
       <Contact t={t} />

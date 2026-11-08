@@ -9,6 +9,7 @@ window.I18N = {
       projects: "03 / проекты",
       stack: "04 / стек",
       contact: "05 / контакт",
+      lab: "→ лаборатория",
     },
     hero: {
       status: "ОТКРЫТ К ПРЕДЛОЖЕНИЯМ",
@@ -211,6 +212,20 @@ window.I18N = {
         prom: "Prometheus",
       },
     },
+    lab: {
+      eyebrow: "ЛАБОРАТОРИЯ",
+      title: "Живые демо: системы, которые не теряют данные",
+      body: "Сломайте работающую систему своими руками — уроните обработчик, отключите брокер, устройте всплеск запросов — и сравните наивную реализацию с надёжной на одних и тех же сбоях. Потери и двойные команды считаются честно, по каждой операции.",
+      points: [
+        "Надёжная обработка задач: outbox, аренда задачи, сверка по ключу операции",
+        "Ранние всплески в потоке: при том же числе ложных тревог резонанс замечен раньше простого порога — ночью на 25 минут",
+        "Антифрод на графе связанных аккаунтов: ферма поймана, а семья на одном Wi-Fi и офис за одним IP не заблокированы",
+        "Движок — настоящий Go, скомпилированный в WebAssembly, работает прямо в браузере",
+        "Property-тест: 400 случайных сценариев хаоса — 0 потерь и 0 двойных команд",
+      ],
+      cta: "Открыть лабораторию",
+      soon: "Три демо — надёжность, ранние сигналы, антифрод. Под каждым написано, что именно доказано тестом.",
+    },
     game: {
       eyebrow: "ПАУЗА",
       title: "Гофер-раннер",
@@ -262,6 +277,7 @@ window.I18N = {
       projects: "03 / projects",
       stack: "04 / stack",
       contact: "05 / contact",
+      lab: "→ lab",
     },
     hero: {
       status: "OPEN TO OPPORTUNITIES",
@@ -463,6 +479,20 @@ window.I18N = {
         redis: "Redis",
         prom: "Prometheus",
       },
+    },
+    lab: {
+      eyebrow: "LAB",
+      title: "Live demos: systems that don't lose data",
+      body: "Break a running system with your own hands — crash a worker, take the broker down, fire a request spike — and compare a naive implementation with a reliable one under the same faults. Losses and duplicate commands are counted honestly, per operation.",
+      points: [
+        "Reliable task processing: outbox, task leases, reconciliation by operation key",
+        "Early bursts in a stream: at the same false-alarm count a resonance is caught sooner than by a plain threshold — 25 minutes sooner at night",
+        "Antifraud on a graph of linked accounts: the farm is caught, the family on one Wi-Fi and the office behind one IP are not blocked",
+        "The engine is real Go compiled to WebAssembly, running right in your browser",
+        "Property test: 400 random chaos scenarios — 0 losses and 0 duplicate commands",
+      ],
+      cta: "Open the lab",
+      soon: "Three demos — reliability, early signals, antifraud. Each one says exactly what its test proves.",
     },
     game: {
       eyebrow: "INTERMISSION",
